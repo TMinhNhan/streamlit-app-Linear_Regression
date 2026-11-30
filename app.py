@@ -22,7 +22,7 @@ st.set_page_config(page_title="Dự báo nhu cầu bán hàng", page_icon="📈"
 # ============================================================ Cấu hình
 # Đường dẫn tính từ vị trí file app.py, nên chạy ở đâu cũng đúng. Có thể đổi bằng biến môi trường MODEL_PATH.
 DUONG_DAN_MODEL = Path(os.environ.get("MODEL_PATH",
-                                      Path(__file__).parent / "models" / "demand_model_bundle.joblib"))
+                                      Path(__file__).parent / "demand_model_bundle.joblib"))
 
 # Các khóa mà app thật sự cần trong gói mô hình (khớp BƯỚC 11 của notebook)
 KHOA_BAT_BUOC = {"model_full", "scaler_full", "feature_columns", "train_years_full",
