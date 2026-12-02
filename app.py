@@ -9,6 +9,7 @@ rồi dự báo, KHÔNG huấn luyện lại.
 Chạy:  streamlit run app.py
 """
 import os
+import sys
 from pathlib import Path
 
 import joblib
@@ -20,9 +21,22 @@ import streamlit as st
 st.set_page_config(page_title="Dự báo nhu cầu bán hàng", page_icon="📈", layout="wide")
 
 # ============================================================ Cấu hình
-# Đường dẫn tính từ vị trí file app.py, nên chạy ở đâu cũng đúng. Có thể đổi bằng biến môi trường MODEL_PATH.
-DUONG_DAN_MODEL = Path(os.environ.get("MODEL_PATH",
-                                      Path(__file__).parent / "demand_model_bundle.joblib"))
+def tim_duong_dan_model() -> Path:
+    """Tìm file .joblib theo thứ tự: biến môi trường MODEL_PATH -> app/models/ -> ../models/."""
+    if os.environ.get("MODEL_PATH"):
+        return Path(os.environ["MODEL_PATH"])
+    thu_muc_app = Path(__file__).resolve().parent
+    cac_ung_vien = [
+        thu_muc_app / "models" / "demand_model_bundle.joblib",         # khi deploy riêng thư mục app/
+        thu_muc_app.parent / "models" / "demand_model_bundle.joblib",  # cấu trúc CODE_DO_AN_1 (app/ cùng cấp models/)
+    ]
+    for duong_dan in cac_ung_vien:
+        if duong_dan.exists():
+            return duong_dan
+    return cac_ung_vien[1]
+
+
+DUONG_DAN_MODEL = tim_duong_dan_model()
 
 # Các khóa mà app thật sự cần trong gói mô hình (khớp BƯỚC 11 của notebook)
 KHOA_BAT_BUOC = {"model_full", "scaler_full", "feature_columns", "train_years_full",
@@ -39,8 +53,12 @@ def nap_goi_mo_hinh(duong_dan: str, dau_thoi_gian: float):
 
 
 if not DUONG_DAN_MODEL.exists():
-    st.error(f"Không tìm thấy file mô hình: `{DUONG_DAN_MODEL}`.\n\n"
-             "Hãy chạy notebook (BƯỚC 11) rồi chép file `demand_model_bundle.joblib` vào thư mục `models/` cạnh `app.py`.")
+    st.error(
+        f"Không tìm thấy file mô hình: `{DUONG_DAN_MODEL}`.\n\n"
+        "Hãy chạy notebook `Mo_phong_Confirm(v3)_DaSua.ipynb` (BƯỚC 11) để tạo file "
+        "`models/demand_model_bundle.joblib` (ngang cấp thư mục `app/`), hoặc đặt file đó vào "
+        "`app/models/demand_model_bundle.joblib` nếu triển khai riêng thư mục `app/`."
+    )
     st.stop()
 
 try:
@@ -122,15 +140,26 @@ with st.sidebar:
                f"Mô hình kiểm định: {goi['thong_tin_vong']}.")
 
     luc_luu = goi.get("phien_ban_thu_vien", {})
-    hien_tai = {"scikit-learn": sklearn.__version__, "pandas": pd.__version__,
-                "numpy": np.__version__, "joblib": joblib.__version__}
-    khac = {k: (luc_luu[k], v) for k, v in hien_tai.items() if luc_luu.get(k) and luc_luu[k] != v}
+    hien_tai_ml = {
+        "scikit-learn": sklearn.__version__,
+        "pandas": pd.__version__,
+        "numpy": np.__version__,
+        "joblib": joblib.__version__,
+    }
+    khac = {k: (luc_luu[k], v) for k, v in hien_tai_ml.items() if luc_luu.get(k) and luc_luu[k] != v}
     if khac:
         st.warning("Phiên bản thư viện khác lúc lưu mô hình: " +
                    "; ".join(f"{k} (lúc lưu {a}, đang chạy {b})" for k, (a, b) in khac.items()))
-    with st.expander("Phiên bản thư viện"):
+
+    hien_tai_hien_thi = {
+        "python": sys.version.split()[0],
+        **hien_tai_ml,
+        "streamlit": st.__version__,
+    }
+    with st.expander("Phiên bản thư viện & Nguồn mô hình"):
+        st.caption(f"Tệp đang nạp: `{DUONG_DAN_MODEL.name}` (`{DUONG_DAN_MODEL.parent.name}/`)")
         st.dataframe(pd.DataFrame({"Lúc lưu mô hình": pd.Series(luc_luu),
-                                   "Đang chạy": pd.Series(hien_tai)}).fillna("—"))
+                                   "Đang chạy": pd.Series(hien_tai_hien_thi)}).fillna("—"))
 
 # ============================================================ Nội dung chính
 st.title("📈 Dự báo nhu cầu bán hàng")
@@ -160,7 +189,13 @@ with tab_du_bao:
         cot_.metric(dm, f"{tong:,.0f}", delta=delta)
 
     st.subheader("Bảng dự báo theo tháng")
-    st.dataframe(pivot_lam_tron)
+    bang_hien_thi = pivot_lam_tron.copy()
+    bang_hien_thi["Tổng tháng"] = bang_hien_thi.sum(axis=1)
+    st.dataframe(bang_hien_thi)
+    st.caption(
+        f"Số liệu từng tháng đã làm tròn về số nguyên để dễ đọc; tổng cả năm ở thẻ chỉ số phía trên "
+        f"({tong_tat_ca:,.1f} → {tong_tat_ca:,.0f}) cộng từ giá trị thực chưa làm tròn để tránh sai số tích lũy."
+    )
 
     if LICH_SU is not None:
         st.subheader(f"Lịch sử {min(goi['train_years_full'])}–{NAM_CUOI} và dự báo {NAM_DU_BAO}")
@@ -176,7 +211,10 @@ with tab_du_bao:
     else:
         st.subheader(f"Đường dự báo {NAM_DU_BAO} theo danh mục")
         st.line_chart(pivot_so_thuc)
-        st.caption("Muốn hiển thị thêm lịch sử và so với năm trước, thêm khóa `lich_su` vào gói mô hình (xem hướng dẫn).")
+        st.caption(
+            f"Biểu đồ hiển thị giá trị dự báo chưa làm tròn của 12 tháng năm {NAM_DU_BAO} theo từng danh mục. "
+            "Nếu muốn vẽ nối liền chuỗi lịch sử, có thể bổ sung tùy chọn khóa `lich_su` vào gói `.joblib` (xem mục mở rộng trong `README.md`)."
+        )
 
     csv = (bang_du_bao.rename(columns={"Month": "Tháng", "Category": "Danh mục",
                                        "Du_bao_2019": "Dự báo (làm tròn)",
@@ -200,9 +238,14 @@ with tab_giai_thich:
             tt = float(thuc_cung_ky.iloc[0])
             st.caption(f"Thực tế cùng tháng {NAM_CUOI}: {tt:,.0f} (dự báo {NAM_DU_BAO} thay đổi {(gia_tri / tt - 1) * 100:+.1f}%).")
 
-    st.markdown("**Bước 1. Tính biến thời gian.** "
-                f"`Time_Idx = ({NAM_DU_BAO} − {goi['time_origin_year']}) × 12 + {thang} − 1 = {time_idx}`, "
-                f"rồi chuẩn hóa Z-score bằng μ, σ của dữ liệu huấn luyện: `z = {z:.4f}`.")
+    mu_full = float(goi["scaler_full"].mean_[0])
+    sigma_full = float(goi["scaler_full"].scale_[0])
+    st.markdown(
+        "**Bước 1. Tính biến thời gian.** "
+        f"`Time_Idx = ({NAM_DU_BAO} − {goi['time_origin_year']}) × 12 + {thang} − 1 = {time_idx}`, "
+        f"rồi chuẩn hóa Z-score với `μ = {mu_full:.4f}`, `σ = {sigma_full:.4f}` của dữ liệu huấn luyện đầy đủ: "
+        f"`z = ({time_idx} − {mu_full:.4f}) / {sigma_full:.4f} = {z:.4f}`."
+    )
     st.markdown("**Bước 2. Bật các biến tương ứng** (tháng 1 và Furniture là nhóm gốc nên không bật biến nào), "
                 "rồi cộng `β × x` của các biến đang bật:")
     st.dataframe(bang_phan_ra.round(4), hide_index=True)
@@ -218,13 +261,14 @@ with tab_chinh_xac:
     st.dataframe(ev, hide_index=True)
     try:
         dong = ev.iloc[-1]
-        m1, m2, m3 = st.columns(3)
-        m1.metric("MAPE (Test)", f"{float(dong['Test MAPE (%)']):.2f}%")
-        m2.metric("R² (Test)", f"{float(dong['Test R2']):.4f}")
-        m3.metric("MAE (Test)", f"{float(dong['Test MAE']):.2f}")
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("R² (Test)", f"{float(dong['Test R2']):.4f}")
+        m2.metric("MAE (Test)", f"{float(dong['Test MAE']):.2f}")
+        m3.metric("RMSE (Test)", f"{float(dong['Test RMSE']):.2f}")
+        m4.metric("MAPE (Test)", f"{float(dong['Test MAPE (%)']):.2f}%")
         st.caption(f"Số liệu của vòng cuối: {dong.iloc[0]}.")
     except (KeyError, ValueError, IndexError):
-        st.info("Bảng kiểm định không có đủ cột MAPE, R², MAE để hiển thị.")
+        st.info("Bảng kiểm định không có đủ cột R², MAE, RMSE, MAPE để hiển thị.")
     st.markdown(
         "- **MAPE** là sai số trung bình tính theo phần trăm; **MAE** là sai số tuyệt đối trung bình (cùng đơn vị với nhu cầu).\n"
         "- **R²** gần 1 nghĩa là mô hình giải thích được phần lớn biến động. R² cao một mình chưa đủ, vì mùa vụ đã giải thích sẵn nhiều.\n"
@@ -238,6 +282,12 @@ with tab_mo_hinh:
     ct = goi["coef_table_full"].copy()
     ct["Hệ số nhân exp(β)"] = np.exp(ct["Hệ số beta"]).round(3)
     st.dataframe(ct, hide_index=True)
+
+    sigma_full = float(goi["scaler_full"].scale_[0])
+    st.caption(
+        f"Lưu ý: `Time_Idx` đã chuẩn hóa Z-score (`σ = {sigma_full:.4f}` tháng), nên `exp(β)` của `Time_Idx` "
+        "là hệ số nhân cho mỗi 1 độ lệch chuẩn; tốc độ tăng trung bình từng tháng đã quy đổi được hiển thị ngay bên dưới."
+    )
 
     i_t = COT.index("Time_Idx")
     tang_thang = float(np.exp(goi["model_full"].coef_[i_t] / goi["scaler_full"].scale_[0]) - 1)

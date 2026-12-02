@@ -1,4 +1,8 @@
-streamlit==1.67.0
+# Giao diện Streamlit (tương thích cả máy cục bộ >=1.58 và Streamlit Community Cloud)
+streamlit>=1.58.0,<2.0.0
+
+# 4 thư viện xử lý dữ liệu & mô hình ghim ĐÚNG phiên bản lúc lưu .joblib
+# (khớp đầu ra BƯỚC 11.1 trong notebook Mo_phong_Confirm(v3)_DaSua.ipynb, Python 3.14.6)
 scikit-learn==1.9.0
 pandas==3.0.3
 numpy==2.4.6
