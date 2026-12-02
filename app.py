@@ -27,8 +27,9 @@ def tim_duong_dan_model() -> Path:
         return Path(os.environ["MODEL_PATH"])
     thu_muc_app = Path(__file__).resolve().parent
     cac_ung_vien = [
-        thu_muc_app / "models" / "demand_model_bundle.joblib",         # khi deploy riêng thư mục app/
-        thu_muc_app.parent / "models" / "demand_model_bundle.joblib",  # cấu trúc CODE_DO_AN_1 (app/ cùng cấp models/)
+        thu_muc_app / "demand_model_bundle.joblib",                    # cùng cấp trực tiếp với app.py (như repo của bạn)
+        thu_muc_app / "models" / "demand_model_bundle.joblib",         # trong thư mục models/ cạnh app.py
+        thu_muc_app.parent / "models" / "demand_model_bundle.joblib",  # cấu trúc CODE_DO_AN_1 trên máy
     ]
     for duong_dan in cac_ung_vien:
         if duong_dan.exists():
