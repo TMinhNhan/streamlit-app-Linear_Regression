@@ -347,8 +347,8 @@ st.warning(
     "`Item_Count` là số dòng sản phẩm trong đơn hàng, không phải số lượng đơn vị hàng."
 )
 
-tab_mo_hinh, tab_giai_thich, tab_chinh_xac, tab_du_bao = st.tabs(
-    ["Mô hình", "Giải thích một dự báo", "Độ chính xác", f"Dự báo {NAM_DU_BAO}"]
+tab_mo_hinh, tab_chinh_xac, tab_du_bao, tab_giai_thich = st.tabs(
+    ["Mô hình", "Độ chính xác", f"Dự báo {NAM_DU_BAO}", "Giải thích một dự báo"]
 )
 
 
@@ -428,76 +428,7 @@ with tab_mo_hinh:
             st.markdown(f"- **{khoa}**: {mo_ta}")
 
 
-# ------------------------------------------------------------ Tab 2: Giải thích một dự báo
-with tab_giai_thich:
-    st.subheader("Mô hình tính ra một dự báo như thế nào?")
-    c1, c2 = st.columns(2)
-    thang = c1.selectbox("Tháng", list(range(1, 13)), index=10, format_func=lambda m: f"Tháng {m}", key="thang")
-    danh_muc = c2.selectbox("Danh mục", DANH_MUC, index=min(1, len(DANH_MUC) - 1), key="danh_muc")
-
-    gia_tri, ln_du_bao, time_idx, z, bang_phan_ra = du_bao_mot_thang(int(thang), danh_muc)
-
-    delta_cung_ky = None
-    ghi_chu_cung_ky = None
-    if ls is not None:
-        thuc_cung_ky = ls[(ls["Year"] == NAM_CUOI) & (ls["Month"] == int(thang)) & (ls["Category"] == danh_muc)]["Item_Count"]
-        if len(thuc_cung_ky):
-            tt = float(thuc_cung_ky.iloc[0])
-            delta_cung_ky = f"{(gia_tri / tt - 1) * 100:+.1f}% so với cùng kỳ {NAM_CUOI}"
-            ghi_chu_cung_ky = f"Thực tế cùng tháng {NAM_CUOI}: **{tt:,.0f}** lượt sản phẩm."
-
-    if SIGMA_LOG is not None:
-        thap = gia_tri * np.exp(-HE_SO_Z_95 * SIGMA_LOG)
-        cao = gia_tri * np.exp(HE_SO_Z_95 * SIGMA_LOG)
-        k1, k2 = st.columns(2)
-        k1.metric(f"Dự báo {danh_muc}, tháng {thang}/{NAM_DU_BAO}", f"{gia_tri:,.0f} lượt sản phẩm", delta=delta_cung_ky)
-        k2.metric(
-            "Khoảng dao động tham khảo (±1.96σ)",
-            f"{thap:,.0f} – {cao:,.0f}",
-            delta=f"σ = {SIGMA_LOG:.4f} (thang log, mang tính tham khảo)",
-            delta_color="off",
-        )
-    else:
-        st.metric(f"Dự báo {danh_muc}, tháng {thang}/{NAM_DU_BAO}", f"{gia_tri:,.0f} lượt sản phẩm", delta=delta_cung_ky)
-
-    if ghi_chu_cung_ky:
-        st.caption(ghi_chu_cung_ky)
-
-    mu_full = float(goi["scaler_full"].mean_[0])
-    sigma_full = float(goi["scaler_full"].scale_[0])
-    st.markdown(
-        "**Bước 1. Tính biến thời gian.** "
-        f"`Time_Idx = ({NAM_DU_BAO} − {goi['time_origin_year']}) × 12 + {thang} − 1 = {time_idx}`, "
-        f"rồi chuẩn hóa Z-score với `μ = {mu_full:.4f}`, `σ = {sigma_full:.4f}` của dữ liệu huấn luyện đầy đủ: "
-        f"`z = ({time_idx} − {mu_full:.4f}) / {sigma_full:.4f} = {z:.4f}`."
-    )
-    st.markdown(
-        "**Bước 2. Bật các biến tương ứng** (tháng 1 và Furniture là nhóm gốc nên không bật biến nào), "
-        "rồi cộng `β × x` của các biến đang bật:"
-    )
-    st.dataframe(
-        bang_phan_ra,
-        width="stretch",
-        hide_index=True,
-        height=(len(bang_phan_ra) + 1) * 35 + 3,
-        column_config={
-            "x": st.column_config.NumberColumn(format="%.4f"),
-            "β": st.column_config.NumberColumn(format="%.4f"),
-            "β × x": st.column_config.NumberColumn(format="%.4f"),
-            "exp(β × x)": st.column_config.NumberColumn(format="%.4f"),
-        },
-    )
-    st.markdown(
-        f"**Bước 3. Cộng lại** ra `ln(ŷ) = {ln_du_bao:.4f}`, "
-        f"**đổi về số lượng thật** `ŷ = exp({ln_du_bao:.4f}) = {gia_tri:,.2f}`."
-    )
-    st.caption(
-        "Cũng có thể đọc theo cách nhân: ŷ bằng tích các số ở cột `exp(β × x)`. Mức nền nhân với tác động của "
-        "xu hướng, của tháng và của danh mục."
-    )
-
-
-# ------------------------------------------------------------ Tab 3: Độ chính xác
+# ------------------------------------------------------------ Tab 2: Độ chính xác
 with tab_chinh_xac:
     st.subheader("Kết quả kiểm định (Train → Test theo thời gian)")
     ev = goi["eval_table"].copy()
@@ -677,7 +608,7 @@ with tab_chinh_xac:
     )
 
 
-# ------------------------------------------------------------ Tab 4: Dự báo cả năm
+# ------------------------------------------------------------ Tab 3: Dự báo cả năm
 with tab_du_bao:
     st.subheader(f"Tổng nhu cầu dự báo năm {NAM_DU_BAO}")
     cot_metric = st.columns(len(DANH_MUC) + 1)
@@ -771,3 +702,72 @@ with tab_du_bao:
         bang_xuat["Khoảng cao (xấp xỉ)"] = (bang_xuat["Dự báo (số thực)"] * np.exp(HE_SO_Z_95 * SIGMA_LOG)).round(1)
     csv = bang_xuat.to_csv(index=False).encode("utf-8-sig")
     st.download_button("Tải bảng dự báo (CSV)", data=csv, file_name=f"du_bao_{NAM_DU_BAO}.csv", mime="text/csv")
+
+
+# ------------------------------------------------------------ Tab 4: Giải thích một dự báo
+with tab_giai_thich:
+    st.subheader("Mô hình tính ra một dự báo như thế nào?")
+    c1, c2 = st.columns(2)
+    thang = c1.selectbox("Tháng", list(range(1, 13)), index=10, format_func=lambda m: f"Tháng {m}", key="thang")
+    danh_muc = c2.selectbox("Danh mục", DANH_MUC, index=min(1, len(DANH_MUC) - 1), key="danh_muc")
+
+    gia_tri, ln_du_bao, time_idx, z, bang_phan_ra = du_bao_mot_thang(int(thang), danh_muc)
+
+    delta_cung_ky = None
+    ghi_chu_cung_ky = None
+    if ls is not None:
+        thuc_cung_ky = ls[(ls["Year"] == NAM_CUOI) & (ls["Month"] == int(thang)) & (ls["Category"] == danh_muc)]["Item_Count"]
+        if len(thuc_cung_ky):
+            tt = float(thuc_cung_ky.iloc[0])
+            delta_cung_ky = f"{(gia_tri / tt - 1) * 100:+.1f}% so với cùng kỳ {NAM_CUOI}"
+            ghi_chu_cung_ky = f"Thực tế cùng tháng {NAM_CUOI}: **{tt:,.0f}** lượt sản phẩm."
+
+    if SIGMA_LOG is not None:
+        thap = gia_tri * np.exp(-HE_SO_Z_95 * SIGMA_LOG)
+        cao = gia_tri * np.exp(HE_SO_Z_95 * SIGMA_LOG)
+        k1, k2 = st.columns(2)
+        k1.metric(f"Dự báo {danh_muc}, tháng {thang}/{NAM_DU_BAO}", f"{gia_tri:,.0f} lượt sản phẩm", delta=delta_cung_ky)
+        k2.metric(
+            "Khoảng dao động tham khảo (±1.96σ)",
+            f"{thap:,.0f} – {cao:,.0f}",
+            delta=f"σ = {SIGMA_LOG:.4f} (thang log, mang tính tham khảo)",
+            delta_color="off",
+        )
+    else:
+        st.metric(f"Dự báo {danh_muc}, tháng {thang}/{NAM_DU_BAO}", f"{gia_tri:,.0f} lượt sản phẩm", delta=delta_cung_ky)
+
+    if ghi_chu_cung_ky:
+        st.caption(ghi_chu_cung_ky)
+
+    mu_full = float(goi["scaler_full"].mean_[0])
+    sigma_full = float(goi["scaler_full"].scale_[0])
+    st.markdown(
+        "**Bước 1. Tính biến thời gian.** "
+        f"`Time_Idx = ({NAM_DU_BAO} − {goi['time_origin_year']}) × 12 + {thang} − 1 = {time_idx}`, "
+        f"rồi chuẩn hóa Z-score với `μ = {mu_full:.4f}`, `σ = {sigma_full:.4f}` của dữ liệu huấn luyện đầy đủ: "
+        f"`z = ({time_idx} − {mu_full:.4f}) / {sigma_full:.4f} = {z:.4f}`."
+    )
+    st.markdown(
+        "**Bước 2. Bật các biến tương ứng** (tháng 1 và Furniture là nhóm gốc nên không bật biến nào), "
+        "rồi cộng `β × x` của các biến đang bật:"
+    )
+    st.dataframe(
+        bang_phan_ra,
+        width="stretch",
+        hide_index=True,
+        height=(len(bang_phan_ra) + 1) * 35 + 3,
+        column_config={
+            "x": st.column_config.NumberColumn(format="%.4f"),
+            "β": st.column_config.NumberColumn(format="%.4f"),
+            "β × x": st.column_config.NumberColumn(format="%.4f"),
+            "exp(β × x)": st.column_config.NumberColumn(format="%.4f"),
+        },
+    )
+    st.markdown(
+        f"**Bước 3. Cộng lại** ra `ln(ŷ) = {ln_du_bao:.4f}`, "
+        f"**đổi về số lượng thật** `ŷ = exp({ln_du_bao:.4f}) = {gia_tri:,.2f}`."
+    )
+    st.caption(
+        "Cũng có thể đọc theo cách nhân: ŷ bằng tích các số ở cột `exp(β × x)`. Mức nền nhân với tác động của "
+        "xu hướng, của tháng và của danh mục."
+    )
