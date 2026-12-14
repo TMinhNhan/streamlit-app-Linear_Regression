@@ -347,105 +347,85 @@ st.warning(
     "`Item_Count` là số dòng sản phẩm trong đơn hàng, không phải số lượng đơn vị hàng."
 )
 
-tab_du_bao, tab_giai_thich, tab_chinh_xac, tab_mo_hinh = st.tabs(
-    [f"Dự báo {NAM_DU_BAO}", "Giải thích một dự báo", "Độ chính xác", "Mô hình"]
+tab_mo_hinh, tab_giai_thich, tab_chinh_xac, tab_du_bao = st.tabs(
+    ["Mô hình", "Giải thích một dự báo", "Độ chính xác", f"Dự báo {NAM_DU_BAO}"]
 )
 
 
-# ------------------------------------------------------------ Tab 1: Dự báo cả năm
-with tab_du_bao:
-    st.subheader(f"Tổng nhu cầu dự báo năm {NAM_DU_BAO}")
-    cot_metric = st.columns(len(DANH_MUC) + 1)
-    tong_tat_ca = float(pivot_so_thuc.to_numpy().sum())
-    delta_tat_ca = None
-    if tong_nam_cuoi is not None:
-        delta_tat_ca = f"{(tong_tat_ca / float(tong_nam_cuoi.sum()) - 1) * 100:+.1f}% so với {NAM_CUOI}"
-    cot_metric[0].metric("Tất cả danh mục", f"{tong_tat_ca:,.0f}", delta=delta_tat_ca)
-    for cot_, dm in zip(cot_metric[1:], DANH_MUC):
-        tong = float(pivot_so_thuc[dm].sum())
-        delta = None
-        if tong_nam_cuoi is not None and dm in tong_nam_cuoi.index:
-            delta = f"{(tong / float(tong_nam_cuoi[dm]) - 1) * 100:+.1f}% so với {NAM_CUOI}"
-        cot_.metric(dm, f"{tong:,.0f}", delta=delta)
-
-    if ls is not None:
-        st.subheader(f"Lịch sử {NAM_DAU}–{NAM_CUOI} và dự báo {NAM_DU_BAO}")
-    else:
-        st.subheader(f"Đường dự báo {NAM_DU_BAO} theo danh mục")
-
-    c_loc, c_khoang = st.columns([3, 2])
-    danh_muc_chon = c_loc.multiselect(
-        "Danh mục hiển thị trên biểu đồ",
-        options=DANH_MUC,
-        default=DANH_MUC,
-        key="loc_danh_muc",
-    )
-    hien_khoang = False
-    if SIGMA_LOG is not None:
-        c_khoang.markdown("<div style='height: 28px'></div>", unsafe_allow_html=True)
-        hien_khoang = c_khoang.checkbox(
-            f"Hiện khoảng tham khảo xấp xỉ (±1.96σ, σ = {SIGMA_LOG:.4f})",
-            value=False,
-            key="hien_khoang_tab1",
-        )
-
-    if danh_muc_chon:
-        st.altair_chart(ve_bieu_do_lich_su_du_bao(danh_muc_chon, hien_khoang), width="stretch", theme="streamlit")
-        if hien_khoang and SIGMA_LOG is not None:
-            st.caption(
-                f"Vùng mờ là khoảng dao động tham khảo xấp xỉ `ŷ · exp(±1.96 · σ)` tính từ độ lệch chuẩn phần dư "
-                f"thang log tập Test (`σ = {SIGMA_LOG:.4f}`), **không phải khoảng dự báo thống kê chính thức**."
-            )
-    else:
-        st.info("Hãy chọn ít nhất 1 danh mục để hiển thị biểu đồ.")
-
-    st.subheader("Bảng dự báo theo tháng")
-    bang_hien_thi = pivot_lam_tron.copy()
-    bang_hien_thi["Tổng tháng"] = bang_hien_thi.sum(axis=1)
+# ------------------------------------------------------------ Tab 1: Mô hình
+with tab_mo_hinh:
+    st.subheader("Hệ số của mô hình đầy đủ")
+    ct = goi["coef_table_full"].copy()
+    ct["Hệ số nhân exp(β)"] = np.exp(ct["Hệ số beta"])
     st.dataframe(
-        bang_hien_thi,
+        ct,
         width="stretch",
-        height=(len(bang_hien_thi) + 1) * 35 + 3,
-        column_config={c: st.column_config.NumberColumn(format="%d") for c in bang_hien_thi.columns},
+        hide_index=True,
+        height=(len(ct) + 1) * 35 + 3,
+        column_config={
+            "Hệ số beta": st.column_config.NumberColumn(format="%.4f"),
+            "Hệ số nhân exp(β)": st.column_config.NumberColumn(format="%.3f"),
+        },
     )
+
+    sigma_full = float(goi["scaler_full"].scale_[0])
     st.caption(
-        f"Số liệu từng tháng đã làm tròn về số nguyên để dễ đọc; tổng cả năm ở thẻ chỉ số phía trên "
-        f"({tong_tat_ca:,.1f} → {tong_tat_ca:,.0f}) cộng từ giá trị thực chưa làm tròn để tránh sai số tích lũy."
+        f"Lưu ý: `Time_Idx` đã chuẩn hóa Z-score (`σ = {sigma_full:.4f}` tháng), nên `exp(β)` của `Time_Idx` "
+        "là hệ số nhân cho mỗi 1 độ lệch chuẩn; tốc độ tăng trung bình từng tháng đã quy đổi được hiển thị ngay bên dưới."
     )
 
-    if SIGMA_LOG is not None:
-        with st.expander(f"Xem bảng dự báo {NAM_DU_BAO} kèm khoảng tham khảo xấp xỉ (±1.96σ)"):
-            bang_khoang = bang_du_bao[["Month", "Category", "Du_bao_2019_chua_lam_tron"]].copy()
-            bang_khoang["Thấp (xấp xỉ)"] = bang_khoang["Du_bao_2019_chua_lam_tron"] * np.exp(-HE_SO_Z_95 * SIGMA_LOG)
-            bang_khoang["Cao (xấp xỉ)"] = bang_khoang["Du_bao_2019_chua_lam_tron"] * np.exp(HE_SO_Z_95 * SIGMA_LOG)
-            bang_khoang = bang_khoang.rename(
-                columns={"Month": "Tháng", "Category": "Danh mục", "Du_bao_2019_chua_lam_tron": "Dự báo"}
-            )
-            st.dataframe(
-                bang_khoang,
-                width="stretch",
-                hide_index=True,
-                column_config={
-                    "Tháng": st.column_config.NumberColumn(format="%d"),
-                    "Dự báo": st.column_config.NumberColumn(format="%.1f"),
-                    "Thấp (xấp xỉ)": st.column_config.NumberColumn(format="%.0f"),
-                    "Cao (xấp xỉ)": st.column_config.NumberColumn(format="%.0f"),
-                },
-            )
-
-    bang_xuat = bang_du_bao.drop(columns="Time_Idx", errors="ignore").rename(
-        columns={
-            "Month": "Tháng",
-            "Category": "Danh mục",
-            "Du_bao_2019": "Dự báo (làm tròn)",
-            "Du_bao_2019_chua_lam_tron": "Dự báo (số thực)",
-        }
+    i_t = COT.index("Time_Idx")
+    tang_thang = float(np.exp(goi["model_full"].coef_[i_t] / goi["scaler_full"].scale_[0]) - 1)
+    st.metric(
+        "Xu hướng ước lượng",
+        f"{tang_thang * 100:+.2f}% mỗi tháng",
+        delta=f"≈ {((1 + tang_thang) ** 12 - 1) * 100:.1f}% mỗi năm",
+        delta_color="off",
     )
-    if SIGMA_LOG is not None:
-        bang_xuat["Khoảng thấp (xấp xỉ)"] = (bang_xuat["Dự báo (số thực)"] * np.exp(-HE_SO_Z_95 * SIGMA_LOG)).round(1)
-        bang_xuat["Khoảng cao (xấp xỉ)"] = (bang_xuat["Dự báo (số thực)"] * np.exp(HE_SO_Z_95 * SIGMA_LOG)).round(1)
-    csv = bang_xuat.to_csv(index=False).encode("utf-8-sig")
-    st.download_button("Tải bảng dự báo (CSV)", data=csv, file_name=f"du_bao_{NAM_DU_BAO}.csv", mime="text/csv")
+
+    he_so = dict(zip(ct["Biến"], ct["Hệ số beta"]))
+    mua_vu_df = pd.DataFrame({
+        "Tháng": list(range(1, 13)),
+        "Hệ số mùa vụ": [float(np.exp(he_so.get(f"Month_{m}", 0.0))) for m in range(1, 13)],
+    })
+    st.markdown("**Mùa vụ:** nhu cầu mỗi tháng gấp bao nhiêu lần tháng 1 (cùng danh mục, cùng thời điểm).")
+    cot_mua_vu = (
+        alt.Chart(mua_vu_df)
+        .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3, color="#5ca8e6")
+        .encode(
+            x=alt.X("Tháng:O", title="Tháng", axis=alt.Axis(labelAngle=0)),
+            y=alt.Y("Hệ số mùa vụ:Q", title="Gấp bao nhiêu lần tháng 1"),
+            tooltip=[
+                alt.Tooltip("Tháng:O", title="Tháng"),
+                alt.Tooltip("Hệ số mùa vụ:Q", title="Gấp tháng 1", format=".3f"),
+            ],
+        )
+    )
+    moc_1 = (
+        alt.Chart(pd.DataFrame({"y": [1.0]}))
+        .mark_rule(color="#d62728", strokeDash=[4, 4], strokeWidth=1.4)
+        .encode(y="y:Q")
+    )
+    st.altair_chart(alt.layer(cot_mua_vu, moc_1).properties(height=300), width="stretch", theme="streamlit")
+
+    dm_df = pd.DataFrame({
+        "Danh mục": DANH_MUC,
+        "Gấp bao nhiêu lần nhóm gốc (Furniture)": [float(np.exp(he_so.get(f"Category_{dm}", 0.0))) for dm in DANH_MUC],
+    })
+    st.markdown("**Danh mục:** nhu cầu mỗi danh mục gấp bao nhiêu lần nhóm gốc (Furniture).")
+    st.dataframe(
+        dm_df,
+        width="stretch",
+        hide_index=True,
+        height=(len(dm_df) + 1) * 35 + 3,
+        column_config={
+            "Gấp bao nhiêu lần nhóm gốc (Furniture)": st.column_config.NumberColumn(format="%.3f"),
+        },
+    )
+
+    with st.expander("Ý nghĩa các khóa trong gói mô hình"):
+        for khoa, mo_ta in goi.get("mo_ta_khoa", {}).items():
+            st.markdown(f"- **{khoa}**: {mo_ta}")
 
 
 # ------------------------------------------------------------ Tab 2: Giải thích một dự báo
@@ -697,77 +677,97 @@ with tab_chinh_xac:
     )
 
 
-# ------------------------------------------------------------ Tab 4: Mô hình
-with tab_mo_hinh:
-    st.subheader("Hệ số của mô hình đầy đủ")
-    ct = goi["coef_table_full"].copy()
-    ct["Hệ số nhân exp(β)"] = np.exp(ct["Hệ số beta"])
-    st.dataframe(
-        ct,
-        width="stretch",
-        hide_index=True,
-        height=(len(ct) + 1) * 35 + 3,
-        column_config={
-            "Hệ số beta": st.column_config.NumberColumn(format="%.4f"),
-            "Hệ số nhân exp(β)": st.column_config.NumberColumn(format="%.3f"),
-        },
-    )
+# ------------------------------------------------------------ Tab 4: Dự báo cả năm
+with tab_du_bao:
+    st.subheader(f"Tổng nhu cầu dự báo năm {NAM_DU_BAO}")
+    cot_metric = st.columns(len(DANH_MUC) + 1)
+    tong_tat_ca = float(pivot_so_thuc.to_numpy().sum())
+    delta_tat_ca = None
+    if tong_nam_cuoi is not None:
+        delta_tat_ca = f"{(tong_tat_ca / float(tong_nam_cuoi.sum()) - 1) * 100:+.1f}% so với {NAM_CUOI}"
+    cot_metric[0].metric("Tất cả danh mục", f"{tong_tat_ca:,.0f}", delta=delta_tat_ca)
+    for cot_, dm in zip(cot_metric[1:], DANH_MUC):
+        tong = float(pivot_so_thuc[dm].sum())
+        delta = None
+        if tong_nam_cuoi is not None and dm in tong_nam_cuoi.index:
+            delta = f"{(tong / float(tong_nam_cuoi[dm]) - 1) * 100:+.1f}% so với {NAM_CUOI}"
+        cot_.metric(dm, f"{tong:,.0f}", delta=delta)
 
-    sigma_full = float(goi["scaler_full"].scale_[0])
-    st.caption(
-        f"Lưu ý: `Time_Idx` đã chuẩn hóa Z-score (`σ = {sigma_full:.4f}` tháng), nên `exp(β)` của `Time_Idx` "
-        "là hệ số nhân cho mỗi 1 độ lệch chuẩn; tốc độ tăng trung bình từng tháng đã quy đổi được hiển thị ngay bên dưới."
-    )
+    if ls is not None:
+        st.subheader(f"Lịch sử {NAM_DAU}–{NAM_CUOI} và dự báo {NAM_DU_BAO}")
+    else:
+        st.subheader(f"Đường dự báo {NAM_DU_BAO} theo danh mục")
 
-    i_t = COT.index("Time_Idx")
-    tang_thang = float(np.exp(goi["model_full"].coef_[i_t] / goi["scaler_full"].scale_[0]) - 1)
-    st.metric(
-        "Xu hướng ước lượng",
-        f"{tang_thang * 100:+.2f}% mỗi tháng",
-        delta=f"≈ {((1 + tang_thang) ** 12 - 1) * 100:.1f}% mỗi năm",
-        delta_color="off",
+    c_loc, c_khoang = st.columns([3, 2])
+    danh_muc_chon = c_loc.multiselect(
+        "Danh mục hiển thị trên biểu đồ",
+        options=DANH_MUC,
+        default=DANH_MUC,
+        key="loc_danh_muc",
     )
-
-    he_so = dict(zip(ct["Biến"], ct["Hệ số beta"]))
-    mua_vu_df = pd.DataFrame({
-        "Tháng": list(range(1, 13)),
-        "Hệ số mùa vụ": [float(np.exp(he_so.get(f"Month_{m}", 0.0))) for m in range(1, 13)],
-    })
-    st.markdown("**Mùa vụ:** nhu cầu mỗi tháng gấp bao nhiêu lần tháng 1 (cùng danh mục, cùng thời điểm).")
-    cot_mua_vu = (
-        alt.Chart(mua_vu_df)
-        .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3, color="#5ca8e6")
-        .encode(
-            x=alt.X("Tháng:O", title="Tháng", axis=alt.Axis(labelAngle=0)),
-            y=alt.Y("Hệ số mùa vụ:Q", title="Gấp bao nhiêu lần tháng 1"),
-            tooltip=[
-                alt.Tooltip("Tháng:O", title="Tháng"),
-                alt.Tooltip("Hệ số mùa vụ:Q", title="Gấp tháng 1", format=".3f"),
-            ],
+    hien_khoang = False
+    if SIGMA_LOG is not None:
+        c_khoang.markdown("<div style='height: 28px'></div>", unsafe_allow_html=True)
+        hien_khoang = c_khoang.checkbox(
+            f"Hiện khoảng tham khảo xấp xỉ (±1.96σ, σ = {SIGMA_LOG:.4f})",
+            value=False,
+            key="hien_khoang_du_bao",
         )
-    )
-    moc_1 = (
-        alt.Chart(pd.DataFrame({"y": [1.0]}))
-        .mark_rule(color="#d62728", strokeDash=[4, 4], strokeWidth=1.4)
-        .encode(y="y:Q")
-    )
-    st.altair_chart(alt.layer(cot_mua_vu, moc_1).properties(height=300), width="stretch", theme="streamlit")
 
-    dm_df = pd.DataFrame({
-        "Danh mục": DANH_MUC,
-        "Gấp bao nhiêu lần nhóm gốc (Furniture)": [float(np.exp(he_so.get(f"Category_{dm}", 0.0))) for dm in DANH_MUC],
-    })
-    st.markdown("**Danh mục:** nhu cầu mỗi danh mục gấp bao nhiêu lần nhóm gốc (Furniture).")
+    if danh_muc_chon:
+        st.altair_chart(ve_bieu_do_lich_su_du_bao(danh_muc_chon, hien_khoang), width="stretch", theme="streamlit")
+        if hien_khoang and SIGMA_LOG is not None:
+            st.caption(
+                f"Vùng mờ là khoảng dao động tham khảo xấp xỉ `ŷ · exp(±1.96 · σ)` tính từ độ lệch chuẩn phần dư "
+                f"thang log tập Test (`σ = {SIGMA_LOG:.4f}`), **không phải khoảng dự báo thống kê chính thức**."
+            )
+    else:
+        st.info("Hãy chọn ít nhất 1 danh mục để hiển thị biểu đồ.")
+
+    st.subheader("Bảng dự báo theo tháng")
+    bang_hien_thi = pivot_lam_tron.copy()
+    bang_hien_thi["Tổng tháng"] = bang_hien_thi.sum(axis=1)
     st.dataframe(
-        dm_df,
+        bang_hien_thi,
         width="stretch",
-        hide_index=True,
-        height=(len(dm_df) + 1) * 35 + 3,
-        column_config={
-            "Gấp bao nhiêu lần nhóm gốc (Furniture)": st.column_config.NumberColumn(format="%.3f"),
-        },
+        height=(len(bang_hien_thi) + 1) * 35 + 3,
+        column_config={c: st.column_config.NumberColumn(format="%d") for c in bang_hien_thi.columns},
+    )
+    st.caption(
+        f"Số liệu từng tháng đã làm tròn về số nguyên để dễ đọc; tổng cả năm ở thẻ chỉ số phía trên "
+        f"({tong_tat_ca:,.1f} → {tong_tat_ca:,.0f}) cộng từ giá trị thực chưa làm tròn để tránh sai số tích lũy."
     )
 
-    with st.expander("Ý nghĩa các khóa trong gói mô hình"):
-        for khoa, mo_ta in goi.get("mo_ta_khoa", {}).items():
-            st.markdown(f"- **{khoa}**: {mo_ta}")
+    if SIGMA_LOG is not None:
+        with st.expander(f"Xem bảng dự báo {NAM_DU_BAO} kèm khoảng tham khảo xấp xỉ (±1.96σ)"):
+            bang_khoang = bang_du_bao[["Month", "Category", "Du_bao_2019_chua_lam_tron"]].copy()
+            bang_khoang["Thấp (xấp xỉ)"] = bang_khoang["Du_bao_2019_chua_lam_tron"] * np.exp(-HE_SO_Z_95 * SIGMA_LOG)
+            bang_khoang["Cao (xấp xỉ)"] = bang_khoang["Du_bao_2019_chua_lam_tron"] * np.exp(HE_SO_Z_95 * SIGMA_LOG)
+            bang_khoang = bang_khoang.rename(
+                columns={"Month": "Tháng", "Category": "Danh mục", "Du_bao_2019_chua_lam_tron": "Dự báo"}
+            )
+            st.dataframe(
+                bang_khoang,
+                width="stretch",
+                hide_index=True,
+                column_config={
+                    "Tháng": st.column_config.NumberColumn(format="%d"),
+                    "Dự báo": st.column_config.NumberColumn(format="%.1f"),
+                    "Thấp (xấp xỉ)": st.column_config.NumberColumn(format="%.0f"),
+                    "Cao (xấp xỉ)": st.column_config.NumberColumn(format="%.0f"),
+                },
+            )
+
+    bang_xuat = bang_du_bao.drop(columns="Time_Idx", errors="ignore").rename(
+        columns={
+            "Month": "Tháng",
+            "Category": "Danh mục",
+            "Du_bao_2019": "Dự báo (làm tròn)",
+            "Du_bao_2019_chua_lam_tron": "Dự báo (số thực)",
+        }
+    )
+    if SIGMA_LOG is not None:
+        bang_xuat["Khoảng thấp (xấp xỉ)"] = (bang_xuat["Dự báo (số thực)"] * np.exp(-HE_SO_Z_95 * SIGMA_LOG)).round(1)
+        bang_xuat["Khoảng cao (xấp xỉ)"] = (bang_xuat["Dự báo (số thực)"] * np.exp(HE_SO_Z_95 * SIGMA_LOG)).round(1)
+    csv = bang_xuat.to_csv(index=False).encode("utf-8-sig")
+    st.download_button("Tải bảng dự báo (CSV)", data=csv, file_name=f"du_bao_{NAM_DU_BAO}.csv", mime="text/csv")
